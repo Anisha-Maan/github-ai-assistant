@@ -1,94 +1,103 @@
-"use client";
+import RepositoryForm from "../components/RepositoryForm";
 
-import { useState } from "react";
 
-export default function Home() {
-  const [repositoryUrl, setRepositoryUrl] = useState("");
-  const [message, setMessage] = useState("");
-  const [loading, setLoading] = useState(false);
-
-  const handleAnalyze = async () => {
-    const url = repositoryUrl.trim();
-
-    if (!url) {
-      setMessage("Please enter a GitHub repository URL.");
-      return;
-    }
-
-    if (!url.startsWith("https://github.com/")) {
-      setMessage("Please enter a valid GitHub URL.");
-      return;
-    }
-
-    setLoading(true);
-    setMessage("");
-
-    // Temporary simulation
-    await new Promise((resolve) =>
-      setTimeout(resolve, 1500)
-    );
-
-    setMessage(
-      `Repository received:\n${url}`
-    );
-
-    setLoading(false);
-  };
-
+export default function HomePage() {
 
   return (
-    <main className="min-h-screen bg-gray-100 flex items-center justify-center px-4">
+    <main className="home-page">
 
-      <div className="bg-white shadow-xl rounded-xl p-8 w-full max-w-xl">
+      <div className="container">
 
-        <h1 className="text-3xl font-bold text-center mb-4">
-          AI GitHub Repository Assistant
-        </h1>
+        <section className="hero">
 
-
-        <p className="text-gray-600 text-center mb-8">
-          Analyze any public GitHub repository using AI.
-        </p>
+          <div className="hero-badge">
+            AI-powered developer tool
+          </div>
 
 
-        <input
-          type="text"
-          placeholder="https://github.com/facebook/react"
-          value={repositoryUrl}
-          onChange={(e) =>
-            setRepositoryUrl(e.target.value)
-          }
-          className="w-full border rounded-lg p-3 mb-4"
-        />
+          <h1>
+            Understand any
+            <br />
+            <span className="gradient-text">GitHub repository</span>
+          </h1>
 
 
-        <button
-          onClick={handleAnalyze}
-          disabled={loading}
-          className="w-full bg-black text-white rounded-lg p-3 hover:bg-gray-800"
-        >
-          {loading ? "Analyzing..." : "Analyze Repository"}
-        </button>
-
-
-        <div className="mt-6">
-
-          <h2 className="font-semibold">
-            Current URL:
-          </h2>
-
-          <p className="text-gray-600 break-all">
-            {repositoryUrl || "Nothing entered"}
+          <p className="hero-description">
+            Paste a GitHub repository URL and get
+            an instant overview of its structure,
+            technologies, and codebase.
           </p>
 
-        </div>
+
+          <RepositoryForm />
 
 
-        {message && (
-          <div className="mt-6 bg-gray-100 p-4 rounded-lg whitespace-pre-line">
-            {message}
+          <div className="hero-hint">
+
+            <span>✓</span>
+            Public GitHub repositories supported
+
           </div>
-        )}
+
+        </section>
+
+
+        <section className="features">
+
+          <div className="feature-card glass-card interactive">
+
+            <div className="feature-icon">
+              01
+            </div>
+
+            <h3>
+              Repository Analysis
+            </h3>
+
+            <p>
+              Automatically retrieve repository
+              metadata and understand the project.
+            </p>
+
+          </div>
+
+
+          <div className="feature-card glass-card interactive">
+
+            <div className="feature-icon">
+              02
+            </div>
+
+            <h3>
+              File Structure
+            </h3>
+
+            <p>
+              Explore the complete structure of
+              files and directories.
+            </p>
+
+          </div>
+
+
+          <div className="feature-card glass-card interactive">
+
+            <div className="feature-icon">
+              03
+            </div>
+
+            <h3>
+              AI Understanding
+            </h3>
+
+            <p>
+              Ask questions about the repository
+              and get intelligent answers.
+            </p>
+
+          </div>
+
+        </section>
 
       </div>
 
