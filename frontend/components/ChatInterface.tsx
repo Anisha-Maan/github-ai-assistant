@@ -33,8 +33,32 @@ export default function ChatInterface() {
       const response = await sendChatMessage(url, userMessage.content, messages);
       
       let answerContent = response.answer;
-      if (response.cited_files && response.cited_files.length > 0) {
-        answerContent += `\n\n*Sources: ${response.cited_files.join(", ")}*`;
+      if (url) {
+        const [owner, repo] = new URL(url).pathname.split("/").filter(Boolean);
+        answerContent = answerContent.replace(/\[([^\]\n]+?):(\d+)(?:-(\d+))?\]/g, (citation, path: string, first: string, last?: string) => {
+          const start = Number(first);
+          const end = Number(last || first);
+          const verified = response.citations.some((item) => item.path === path && item.start_line <= start && end <= item.end_line);
+          if (!verified) return citation;
+          const encoded = path.split("/").map(encodeURIComponent).join("/");
+          const anchor = `L${first}${last ? `-L${last}` : ""}`;
+          return `[${path}:${first}${last ? `-${last}` : ""}](https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo.replace(/\.git$/, ""))}/blob/HEAD/${encoded}#${anchor})`;
+        });
+      }
+      if (response.citation_check?.invalid) {
+        answerContent += "\n\nSome citations could not be verified against the retrieved source.";
+      } else if (response.citation_check?.valid === 0 && response.citations?.length) {
+        answerContent += "\n\nThe answer contains no verified inline citations.";
+      }
+      if (response.citations?.length) {
+        const repositoryUrl = sessionStorage.getItem("repositoryUrl") || "";
+        const parsed = new URL(repositoryUrl);
+        const [owner, repo] = parsed.pathname.split("/").filter(Boolean);
+        const citations = response.citations.map((citation) => {
+          const href = `https://github.com/${owner}/${repo.replace(/\.git$/, "")}/blob/HEAD/${citation.path.split("/").map(encodeURIComponent).join("/")}#L${citation.start_line}`;
+          return `- [${citation.path}:${citation.start_line}-${citation.end_line}](${href}) · ${citation.symbol} · relevance ${citation.score}`;
+        });
+        answerContent += `\n\n**Retrieved source evidence**\n${citations.join("\n")}`;
       }
 
       const botMessage: ChatMessage = { role: "assistant", content: answerContent };

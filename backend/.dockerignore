@@ -8,3 +8,5 @@ venv/
 .env
 .venv/
 .pytest_cache/
+data/
+benchmarks/answers-*.jsonl

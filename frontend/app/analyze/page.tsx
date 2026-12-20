@@ -1,31 +1,47 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import RepositoryTree from "../../components/RepositoryTree";
 import MermaidDiagram from "../../components/MermaidDiagram";
 import ChatInterface from "../../components/ChatInterface";
+import SemanticSearch from "../../components/SemanticSearch";
+import DependencyGraph from "../../components/DependencyGraph";
+import DeveloperWorkflows from "../../components/DeveloperWorkflows";
+import RepositoryChanges from "../../components/RepositoryChanges";
+import IndexProgress from "../../components/IndexProgress";
+import SymbolExplorer from "../../components/SymbolExplorer";
+import EvaluationDashboard from "../../components/EvaluationDashboard";
 import { analyzeRepository, RepositoryAnalysis } from "../../services/api";
 
 export default function AnalyzePage() {
   const [analysis, setAnalysis] = useState<RepositoryAnalysis | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [repositoryUrl, setRepositoryUrl] = useState("");
+  const updateIndex = useCallback((result: Partial<RepositoryAnalysis>) => {
+    setAnalysis((previous) => previous ? {
+      ...previous,
+      indexing: result.indexing ?? previous.indexing,
+      code_graph: result.code_graph ?? previous.code_graph,
+      ai_summary: result.ai_summary ?? previous.ai_summary,
+      ai_architecture: result.ai_architecture ?? previous.ai_architecture,
+    } : previous);
+  }, []);
 
   useEffect(() => {
-    const storedUrl = sessionStorage.getItem("repositoryUrl");
-
-    if (!storedUrl) {
-      setError("No repository URL was provided.");
-      setLoading(false);
-      return;
-    }
-
     async function loadRepository() {
+      const storedUrl = sessionStorage.getItem("repositoryUrl");
+      if (!storedUrl) {
+        setError("No repository URL was provided.");
+        setLoading(false);
+        return;
+      }
+      setRepositoryUrl(storedUrl);
       try {
         setLoading(true);
         setError(null);
 
-        const result = await analyzeRepository(storedUrl);
+        const result = await analyzeRepository(storedUrl as string);
         setAnalysis(result);
       } catch (err) {
         const message =
@@ -129,6 +145,62 @@ export default function AnalyzePage() {
         </a>
       </section>
 
+      {analysis.code_graph && analysis.code_graph.nodes.length > 0 && (
+        <section className="dashboard-section">
+          <h2 className="section-title">Source relationships</h2>
+          <div className="glass-card p-5">
+            <p className="text-secondary">{analysis.code_graph.nodes.length} indexed source files · {analysis.code_graph.edges.length} observed relationships</p>
+            <DependencyGraph graph={analysis.code_graph} />
+            <SymbolExplorer graph={analysis.code_graph} repositoryUrl={repositoryUrl} />
+            {!!analysis.code_graph.coverage?.length && <div className="mt-4">
+              <h3>Reported coverage</h3>
+              {analysis.code_graph.coverage.map((item) => <p key={item.file} className="text-secondary">{item.percent}% · {item.file}</p>)}
+            </div>}
+            {!!analysis.code_graph.database?.length && <div className="mt-4">
+              <h3>Possible database interactions</h3>
+              {analysis.code_graph.database.slice(0, 20).map((item, index) => <p key={index} className="text-secondary">
+                {item.call} · {item.file}:{item.line}
+              </p>)}
+            </div>}
+            {!!analysis.code_graph.complexity?.length && <div className="mt-4">
+              <h3>Functions with most branches</h3>
+              <p className="text-secondary">Python AST estimates, including nested branches.</p>
+              {analysis.code_graph.complexity.slice(0, 8).map((item) => <p key={`${item.file}:${item.line}`} className="text-secondary">
+                {item.symbol} · {item.file}:{item.line} · complexity {item.complexity} · {item.lines} lines
+              </p>)}
+            </div>}
+            {analysis.code_graph.routes.length > 0 && <div className="mt-4">
+              <h3>Detected API routes</h3>
+              {analysis.code_graph.routes.slice(0, 20).map((route) => <p key={`${route.file}:${route.line}`} className="text-secondary">
+                {route.method} {route.route} · {route.file}:{route.line} ({route.symbol})
+              </p>)}
+            </div>}
+            {analysis.code_graph.models.length > 0 && <div className="mt-4">
+              <h3>Detected model classes</h3>
+              {analysis.code_graph.models.slice(0, 20).map((model) => <p key={`${model.file}:${model.line}`} className="text-secondary">
+                {model.symbol} · {model.file}:{model.line}
+              </p>)}
+            </div>}
+          </div>
+        </section>
+      )}
+
+      {/* AI Insights */}
+      <section className="dashboard-section mt-8">
+        <div className="glass-card p-5">
+          <h2 className="section-title">Semantic code index</h2>
+          <p className="text-secondary">
+            Status: <strong>{analysis.indexing?.status || "unknown"}</strong>
+            {" · "}{analysis.indexing?.indexed_files ?? 0} source files
+            {" · "}{analysis.indexing?.indexed_chunks ?? 0} code chunks
+          </p>
+          {analysis.indexing?.job_id && <IndexProgress jobId={analysis.indexing.job_id} onComplete={updateIndex} />}
+          <p className="text-secondary" style={{ marginTop: 8 }}>
+            Languages: {stack.languages.length ? stack.languages.join(", ") : "No language metadata available"}
+          </p>
+        </div>
+      </section>
+
       {/* AI Insights */}
       {analysis.ai_summary && (
         <section className="dashboard-section mt-8">
@@ -206,6 +278,11 @@ export default function AnalyzePage() {
           )}
         </section>
       )}
+
+      <SemanticSearch repositoryUrl={repositoryUrl} />
+      <DeveloperWorkflows repositoryUrl={repositoryUrl} />
+      <RepositoryChanges repositoryUrl={repositoryUrl} />
+      <EvaluationDashboard />
 
       {/* Repository Stats */}
       <section className="dashboard-section">

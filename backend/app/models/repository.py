@@ -81,6 +81,8 @@ class RepositoryAnalysisResponse(BaseModel):
     statistics: RepositoryStatistics
 
     file_tree: List[FileTreeNode]
+    indexing: dict[str, int | str] = {}
+    code_graph: dict[str, list] = {}
 
 
 class ErrorDetail(BaseModel):

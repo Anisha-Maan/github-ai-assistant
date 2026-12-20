@@ -1,0 +1,1 @@
+{"answers": 8, "answer_relevance": null, "faithfulness": null, "hallucination_rate": null, "citation_accuracy": 0.9285714285714286, "mean_latency_seconds": 13.839767050005321, "mean_input_tokens": 2726.875, "mean_output_tokens": 607.125, "mean_estimated_cost": null, "timestamp": "2026-12-18T13:26:54.440905+00:00", "provider": "gemini", "model": "gemini-3.5-flash-lite"}

@@ -1,213 +1,121 @@
-from fastapi import APIRouter, HTTPException
+"""HTTP endpoint for repository analysis."""
+import logging
+
+from fastapi import APIRouter
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
-from pydantic import BaseModel
-
-from app.core.config import MAX_FILES
-from app.models.repository import (
-    RepositoryAnalysisResponse,
-    RepositoryErrorResponse,
-)
-from app.services.github_client import (
-    GitHubClient,
-    GitHubRateLimitError,
-)
-from app.services.health_scorer import calculate_health_score
+from app.core.config import BACKGROUND_INDEXING, MAX_FILES
+from app.models.repository import RepositoryAnalysisResponse, RepositoryErrorResponse
 from app.services.ai_summary import generate_ai_insights
+from app.services.github_client import GitHubClient, GitHubRateLimitError
+from app.services.health_scorer import calculate_health_score
 from app.services.repository_analyzer import (
     build_file_tree,
     calculate_statistics,
     enrich_technology_stack,
 )
+from app.services.repository_indexer import index_repository
+from app.services.repository_url import parse_repository_url
 
-
-router = APIRouter(
-    prefix="/repository",
-    tags=["Repository"],
-)
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/repository", tags=["Repository"])
 
 
 class AnalyzeRequest(BaseModel):
-    repository_url: str
+    repository_url: str = Field(min_length=1, max_length=2048)
 
 
-def parse_repository_url(
-    repository_url: str,
-) -> tuple[str, str]:
-
-    url = repository_url.rstrip("/")
-    parts = url.split("/")
-
-    if len(parts) < 2:
-        raise ValueError("Invalid GitHub repository URL")
-
-    owner = parts[-2]
-    repository = parts[-1]
-
-    if not owner or not repository:
-        raise ValueError("Invalid GitHub repository URL")
-
-    return owner, repository
+def error_response(status: int, code: str, message: str, suggestion: str | None = None):
+    error = {"code": code, "message": message}
+    if suggestion:
+        error["suggestion"] = suggestion
+    return JSONResponse(status_code=status, content={"status": "error", "error": error})
 
 
 @router.post(
     "/analyze",
+    response_model=RepositoryAnalysisResponse,
     responses={
-        200: {"model": RepositoryAnalysisResponse},
         400: {"model": RepositoryErrorResponse},
         403: {"model": RepositoryErrorResponse},
         500: {"model": RepositoryErrorResponse},
-    }
+    },
 )
-async def analyze_repository(
-    request: AnalyzeRequest,
-):
-
+async def analyze_repository(request: AnalyzeRequest):
     github = GitHubClient()
-
     try:
         owner, repository = parse_repository_url(request.repository_url)
-
-        # -----------------------------
-        # Repository metadata
-        # -----------------------------
-        repository_data = await github.get_repository(owner, repository)
-        default_branch = repository_data["default_branch"]
-
-        # -----------------------------
-        # Languages
-        # -----------------------------
+        metadata = await github.get_repository(owner, repository)
+        branch = metadata["default_branch"]
+        commit = (await github.get_latest_commit(owner, repository, branch))["sha"]
         languages = await github.get_languages(owner, repository)
-
-        # -----------------------------
-        # Tree
-        # -----------------------------
-        tree_response = await github.get_tree(owner, repository, default_branch)
-        raw_tree = tree_response.get("tree", [])
-
-        # File limit handling
-        total_files = len(raw_tree)
-        warning_msg = None
-        status = "success"
-
-        if total_files > MAX_FILES:
-            raw_tree = raw_tree[:MAX_FILES]
-            warning_msg = "Repository contains more files than the analysis limit."
-            status = "partial"
-
-        # -----------------------------
-        # README
-        # -----------------------------
+        tree_response = await github.get_tree(owner, repository, commit)
+        full_tree = tree_response.get("tree", [])
+        tree = full_tree[:MAX_FILES]
+        partial = len(full_tree) > MAX_FILES or bool(tree_response.get("truncated"))
         readme = await github.get_readme(owner, repository)
 
-        # -----------------------------
-        # File tree
-        # -----------------------------
-        file_tree = build_file_tree(raw_tree)
-
-        # -----------------------------
-        # Statistics
-        # -----------------------------
-        statistics = calculate_statistics(raw_tree)
+        statistics = calculate_statistics(tree)
         statistics.languages = languages
-
-        # -----------------------------
-        # Technologies
-        # -----------------------------
-        (
-            technology_stack,
-            readme_mentions,
-        ) = await enrich_technology_stack(
-            tree=raw_tree,
+        stack, mentions = await enrich_technology_stack(
+            tree=tree,
             readme=readme,
             github=github,
             owner=owner,
             repository=repository,
-            branch=default_branch,
+            branch=branch,
             github_languages=languages,
         )
+        if BACKGROUND_INDEXING:
+            from app.worker import index_job
+            job = index_job.delay(owner, repository, commit, tree, not partial, {
+                "description": metadata.get("description"), "readme": readme, "stack": stack.model_dump(),
+            })
+            indexing = {"status": "queued", "job_id": job.id, "indexed_files": 0, "indexed_chunks": 0}
+            graph = {"nodes": [], "edges": [], "routes": [], "models": []}
+            summary, architecture = None, None
+        else:
+            indexing, graph = await index_repository(
+                github, owner, repository, commit, tree, complete_tree=not partial, commit=commit
+            )
+            summary, architecture = await generate_ai_insights(
+                name=repository, description=metadata.get("description"), readme=readme,
+                tree=tree, stack=stack, code_graph=graph,
+            )
 
-        # -----------------------------
-        # Health Score
-        # -----------------------------
-        health = calculate_health_score(raw_tree, readme)
-
-        # -----------------------------
-        # AI Insights (Summary & Architecture)
-        # -----------------------------
-        ai_summary, ai_architecture = generate_ai_insights(
-            name=repository,
-            description=repo_info.get("description"),
-            readme=readme,
-            tree=raw_tree,
-            stack=technology_stack
-        )
-
-        # -----------------------------
-        # Response
-        # -----------------------------
         return RepositoryAnalysisResponse(
-            status=status,
-            warning=warning_msg,
-            analyzed_files=len(raw_tree) if status == "partial" else None,
-            total_files=total_files if status == "partial" else None,
+            status="partial" if partial else "success",
+            warning="GitHub or the analysis limit returned a partial tree." if partial else None,
+            analyzed_files=len(tree) if partial else None,
+            total_files=len(full_tree) if partial else None,
             repository={
                 "owner": owner,
-                "name": repository_data["name"],
-                "description": repository_data.get("description"),
-                "stars": repository_data.get("stargazers_count", 0),
-                "forks": repository_data.get("forks_count", 0),
-                "language": repository_data.get("language"),
-                "default_branch": default_branch,
-                "url": repository_data["html_url"],
+                "name": metadata["name"],
+                "description": metadata.get("description"),
+                "stars": metadata.get("stargazers_count", 0),
+                "forks": metadata.get("forks_count", 0),
+                "language": metadata.get("language"),
+                "default_branch": branch,
+                "url": metadata["html_url"],
             },
             readme=readme,
-            technology_stack=technology_stack,
-            readme_mentions=readme_mentions,
-            ai_summary=ai_summary,
-            ai_architecture=ai_architecture,
-            health=health,
+            technology_stack=stack,
+            readme_mentions=mentions,
+            ai_summary=summary,
+            ai_architecture=architecture,
+            health=calculate_health_score(tree, readme),
             statistics=statistics,
-            file_tree=file_tree,
+            file_tree=build_file_tree(tree),
+            indexing=indexing,
+            code_graph=graph,
         )
-
     except ValueError as exc:
-        return JSONResponse(
-            status_code=400,
-            content={
-                "status": "error",
-                "error": {
-                    "code": "INVALID_URL",
-                    "message": str(exc),
-                    "suggestion": "Please provide a valid GitHub repository URL."
-                }
-            }
-        )
-
+        return error_response(400, "INVALID_URL", str(exc), "Provide a valid GitHub repository URL.")
     except GitHubRateLimitError as exc:
-        return JSONResponse(
-            status_code=403,
-            content={
-                "status": "error",
-                "error": {
-                    "code": "GITHUB_RATE_LIMIT",
-                    "message": str(exc),
-                    "suggestion": "Configure GITHUB_TOKEN in backend/.env or try again later."
-                }
-            }
-        )
-
-    except Exception as exc:
-        return JSONResponse(
-            status_code=500,
-            content={
-                "status": "error",
-                "error": {
-                    "code": "INTERNAL_ERROR",
-                    "message": f"Repository analysis failed: {str(exc)}",
-                }
-            }
-        )
-
+        return error_response(403, "GITHUB_RATE_LIMIT", str(exc), "Configure GITHUB_TOKEN or try again later.")
+    except Exception:
+        logger.exception("Repository analysis failed")
+        return error_response(500, "INTERNAL_ERROR", "Repository analysis failed.")
     finally:
         await github.close()

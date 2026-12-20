@@ -1,24 +1,26 @@
 import json
 from typing import Any, Tuple
-import google.generativeai as genai
+import logging
 
-from app.core.config import GEMINI_API_KEY
+from app.core.config import GEMINI_API_KEY, LLM_PROVIDER, OPENAI_API_KEY
+from app.services.llm import generate_text
 from app.models.repository import TechnologyStack
 
-def generate_ai_insights(
+logger = logging.getLogger(__name__)
+
+
+async def generate_ai_insights(
     name: str,
     description: str | None,
     readme: str | None,
     tree: list[dict[str, Any]],
     stack: TechnologyStack,
+    code_graph: dict[str, Any],
 ) -> Tuple[str | None, str | None]:
-    if not GEMINI_API_KEY:
+    if (LLM_PROVIDER == "openai" and not OPENAI_API_KEY) or (LLM_PROVIDER != "openai" and not GEMINI_API_KEY):
         return None, None
 
     try:
-        genai.configure(api_key=GEMINI_API_KEY)
-        model = genai.GenerativeModel('gemini-1.5-flash')
-
         # Limit tree size to prevent token limits
         safe_tree = tree[:200]
         tree_paths = [node.get("path") for node in safe_tree if node.get("path")]
@@ -38,13 +40,17 @@ Top Files/Directories:
 
 README Snippet:
 {(readme or "")[:1500]}
+
+Static source relationships (partial, imports and calls):
+{json.dumps(code_graph.get("edges", [])[:100])}
+Observed route decorators: {json.dumps(code_graph.get("routes", [])[:50])}
+Observed model classes: {json.dumps(code_graph.get("models", [])[:50])}
+
+Base the diagram on observed source relationships. Label inferred relationships as inferred.
 """
-        response = model.generate_content(
-            prompt,
-            generation_config={"response_mime_type": "application/json"}
-        )
-        data = json.loads(response.text)
+        response_text = await generate_text(prompt, json_mode=True)
+        data = json.loads(response_text)
         return data.get("summary"), data.get("mermaid")
     except Exception as e:
-        print(f"Error generating AI insights: {e}")
+        logger.exception("Error generating repository insights")
         return None, None

@@ -24,6 +24,8 @@ class GitHubClient:
         if GITHUB_TOKEN:
             headers["Authorization"] = f"Bearer {GITHUB_TOKEN}"
 
+        self.headers = headers
+
         self.client = httpx.AsyncClient(
             headers=headers,
             follow_redirects=True,
@@ -61,6 +63,15 @@ class GitHubClient:
     ) -> dict:
         url = f"{self.BASE_URL}/repos/{owner}/{repository}"
         return await self._get(url)
+
+    async def get_latest_commit(self, owner: str, repository: str, branch: str) -> dict:
+        return await self._get(f"{self.BASE_URL}/repos/{owner}/{repository}/commits/{branch}")
+
+    async def compare_commits(self, owner: str, repository: str, base: str, head: str) -> dict:
+        return await self._get(f"{self.BASE_URL}/repos/{owner}/{repository}/compare/{base}...{head}")
+
+    async def get_pull_files(self, owner: str, repository: str, number: int) -> list[dict]:
+        return await self._get(f"{self.BASE_URL}/repos/{owner}/{repository}/pulls/{number}/files", params={"per_page": 100})
 
     async def get_languages(
         self,

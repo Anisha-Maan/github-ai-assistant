@@ -1,7 +1,9 @@
 # Python
 venv/
+.venv/
 __pycache__/
 *.pyc
+backend/data/
 
 # Node
 node_modules/
@@ -16,3 +18,4 @@ node_modules/
 # OS
 .DS_Store
 Thumbs.db
+backend/benchmarks/answers-*.jsonl

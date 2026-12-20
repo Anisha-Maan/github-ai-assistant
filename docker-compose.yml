@@ -1,34 +1,77 @@
-version: '3.8'
+x-backend: &backend
+  build: ./backend
+  env_file: ./backend/.env
+  environment:
+    BACKGROUND_INDEXING: "true"
+    REDIS_URL: redis://redis:6379/0
+    CHROMA_HOST: chroma
+    CHROMA_PORT: "8000"
+    CHROMA_PERSIST_DIRECTORY: /app/data/chroma
+  volumes:
+    - app_data:/app/data
+    - chroma_model_cache:/root/.cache/chroma
+    - huggingface_cache:/root/.cache/huggingface
+  depends_on:
+    redis:
+      condition: service_healthy
+    chroma:
+      condition: service_started
 
 services:
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: github-ai-assistant-backend
+    <<: *backend
     ports:
       - "8000:8000"
-    environment:
-      - GITHUB_TOKEN=${GITHUB_TOKEN}
-      - GEMINI_API_KEY=${GEMINI_API_KEY}
-      - MAX_FILES=1000
-      - MAX_FILE_SIZE=100000
-    env_file:
-      - ./backend/.env
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/', timeout=5)"]
+      interval: 20s
+      timeout: 8s
+      retries: 5
+    restart: unless-stopped
+
+  worker:
+    <<: *backend
+    command: celery -A app.worker:celery_app worker --loglevel=info --concurrency=1
+    healthcheck:
+      test: ["CMD", "celery", "-A", "app.worker:celery_app", "inspect", "ping", "--timeout=5"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  chroma:
+    image: chromadb/chroma:1.5.9
+    volumes:
+      - chroma_data:/chroma/chroma
     restart: unless-stopped
 
   frontend:
     build:
       context: ./frontend
-      dockerfile: Dockerfile
       args:
-        # Pass NEXT_PUBLIC_API_URL to the builder so it compiles properly
-        - NEXT_PUBLIC_API_URL=http://localhost:8000
-    container_name: github-ai-assistant-frontend
+        NEXT_PUBLIC_API_URL: http://127.0.0.1:8000
     ports:
       - "3000:3000"
-    environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:8000
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  app_data:
+  chroma_data:
+  redis_data:
+  chroma_model_cache:
+  huggingface_cache:
