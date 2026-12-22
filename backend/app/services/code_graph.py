@@ -90,13 +90,13 @@ def build_code_graph(sources: dict[str, str]) -> dict[str, Any]:
                     if isinstance(base, ast.Name) and base.id in imported:
                         name = ast.unparse(node.func)
                         edges.add((path, imported[base.id], "calls", name))
-        elif path.endswith((".ts", ".tsx", ".js", ".jsx", ".mjs")):
+        elif path.endswith((".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")):
             for match in re.finditer(r"fetch\s*\(\s*[`'\"](?:\$\{[^}]+\})?(/[^`'\"\s]+)[`'\"]([^)]{0,300})", source):
                 method = re.search(r"method\s*:\s*['\"](\w+)['\"]", match.group(2))
                 frontend_calls.append((path, match.group(1), method.group(1).upper() if method else "GET"))
-            for match in re.finditer(r"(?:from\s*|import\s*)['\"](\.[^'\"]+)['\"]", source):
+            for match in re.finditer(r"(?:from\s*|import\s*|require\s*\(\s*)['\"](\.[^'\"]+)['\"]", source):
                 base = posixpath.normpath(posixpath.join(posixpath.dirname(path), match.group(1)))
-                candidates = [base, *(base + ext for ext in (".ts", ".tsx", ".js", ".jsx")), *(base + "/index" + ext for ext in (".ts", ".tsx", ".js", ".jsx"))]
+                candidates = [base, *(base + ext for ext in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")), *(base + "/index" + ext for ext in (".ts", ".tsx", ".js", ".jsx"))]
                 target = next((candidate for candidate in candidates if candidate in sources), None)
                 if target and target != path:
                     edges.add((path, target, "imports", match.group(1)))
@@ -106,9 +106,22 @@ def build_code_graph(sources: dict[str, str]) -> dict[str, Any]:
                 matches = [candidate for candidate in sources if candidate.endswith(f"/{class_name}.java") or candidate == f"{class_name}.java"]
                 if len(matches) == 1 and matches[0] != path:
                     edges.add((path, matches[0], "imports", match.group(1)))
+        elif path.endswith(".go"):
+            for match in re.finditer(r'"([\w./-]+)"', "\n".join(re.findall(r"import\s+(?:\([^)]*\)|\"[^\"]+\")", source, re.S))):
+                pkg = match.group(1).rsplit("/", 1)[-1]
+                matches = [candidate for candidate in sources if candidate.endswith(".go") and posixpath.dirname(candidate).endswith(pkg)]
+                for target in matches[:3]:
+                    if target != path:
+                        edges.add((path, target, "imports", match.group(1)))
+    def _norm_route(value: str) -> str:
+        clean = value.split("?", 1)[0]
+        clean = re.sub(r"\$\{[^}]+\}", "{param}", clean)
+        return re.sub(r"\{[^}]+\}", "{param}", clean)
+
     for source, url, method in frontend_calls:
+        norm_url = _norm_route(url)
         for route in routes:
-            if route["full_route"] == url and route["method"] == method and route["file"] != source:
+            if _norm_route(str(route["full_route"])) == norm_url and route["method"] == method and route["file"] != source:
                 edges.add((source, str(route["file"]), "http", f"{method} {url}"))
     imports: dict[str, set[str]] = {}
     for source, target, kind, _ in edges:

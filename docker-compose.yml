@@ -25,8 +25,9 @@ services:
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/', timeout=5)"]
       interval: 20s
-      timeout: 8s
+      timeout: 15s
       retries: 5
+      start_period: 90s
     restart: unless-stopped
 
   worker:
@@ -35,8 +36,9 @@ services:
     healthcheck:
       test: ["CMD", "celery", "-A", "app.worker:celery_app", "inspect", "ping", "--timeout=5"]
       interval: 30s
-      timeout: 10s
+      timeout: 30s
       retries: 5
+      start_period: 90s
     restart: unless-stopped
 
   redis:
@@ -54,14 +56,14 @@ services:
   chroma:
     image: chromadb/chroma:1.5.9
     volumes:
-      - chroma_data:/chroma/chroma
+      - chroma_data:/data
     restart: unless-stopped
 
   frontend:
     build:
       context: ./frontend
       args:
-        NEXT_PUBLIC_API_URL: http://127.0.0.1:8000
+        NEXT_PUBLIC_API_URL: /api
     ports:
       - "3000:3000"
     depends_on:

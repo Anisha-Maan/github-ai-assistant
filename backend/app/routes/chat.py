@@ -29,7 +29,14 @@ async def chat_with_repository(request: ChatRequest):
     try:
         answer, citations, steps = await generate_chat_response(repo_id, request.query, request.history)
         answer, check = verify_citations(answer, citations)
-        sources = [{key: item[key] for key in ("path", "symbol", "start_line", "end_line", "language", "score")} for item in citations]
+        sources = [
+            {
+                key: item[key]
+                for key in ("path", "symbol", "start_line", "end_line", "language", "score", "score_kind", "confidence", "match_reasons")
+                if key in item
+            }
+            for item in citations
+        ]
         return ChatResponse(answer=answer, cited_files=list(dict.fromkeys(item["path"] for item in citations)), citations=sources, citation_check=check, agent_steps=steps)
     except Exception as exc:
         logger.exception("Repository chat failed for %s", repo_id)
@@ -40,8 +47,32 @@ async def chat_with_repository(request: ChatRequest):
 async def get_index_status(repository_url: str):
     try:
         owner, repository = parse_repository_url(repository_url)
-        stats = await asyncio.to_thread(repository_stats, f"{owner.lower()}/{repository.lower()}")
-        return {"status": "ready" if stats["indexed_chunks"] else "not_indexed", **stats}
+        repo_id = f"{owner.lower()}/{repository.lower()}"
+        stats = await asyncio.to_thread(repository_stats, repo_id)
+        status = "ready" if stats["indexed_chunks"] else "not_indexed"
+        job_id = None
+        from app.core.config import BACKGROUND_INDEXING, REDIS_URL
+        if BACKGROUND_INDEXING:
+            try:
+                from redis import Redis
+                from app.worker import active_job_key, celery_app
+                client = Redis.from_url(REDIS_URL)
+                try:
+                    raw = client.get(active_job_key(repo_id))
+                    if raw:
+                        candidate = raw.decode() if isinstance(raw, bytes) else str(raw)
+                        state = celery_app.AsyncResult(candidate).state
+                        if state in {"PENDING", "STARTED", "PROGRESS", "RETRY"}:
+                            job_id = candidate
+                            status = "indexing" if state in {"STARTED", "PROGRESS"} else "queued"
+                finally:
+                    client.close()
+            except Exception:
+                logger.warning("Could not read active job status for %s", repo_id)
+        payload = {"status": status, **stats}
+        if job_id:
+            payload["job_id"] = job_id
+        return payload
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:

@@ -1,58 +1,74 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import mermaid from "mermaid";
 
 interface MermaidDiagramProps {
   chart: string;
 }
 
+let initialized = false;
+
 export default function MermaidDiagram({ chart }: MermaidDiagramProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
   const [svgContent, setSvgContent] = useState<string>("");
-  const [error, setError] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    // Initialize mermaid with dark mode theme to match our UI
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: "dark",
-      securityLevel: "loose",
-      fontFamily: "Inter, sans-serif",
-    });
+    let active = true;
+    if (!initialized) {
+      mermaid.initialize({
+        startOnLoad: false,
+        theme: "dark",
+        securityLevel: "strict",
+        fontFamily: "Inter, sans-serif",
+      });
+      initialized = true;
+    }
 
     const renderDiagram = async () => {
-      if (containerRef.current && chart) {
-        try {
-          // Add a unique ID for the mermaid render
-          const id = `mermaid-${Math.random().toString(36).substr(2, 9)}`;
-          // Clean the chart string just in case the AI added markdown blocks
-          const cleanChart = chart.replace(/```mermaid\n?/g, "").replace(/```\n?/g, "").trim();
-          
-          const { svg } = await mermaid.render(id, cleanChart);
+      if (!chart?.trim()) {
+        if (active) {
+          setSvgContent("");
+          setError(null);
+        }
+        return;
+      }
+      try {
+        const id = `mermaid-${Math.random().toString(36).slice(2, 11)}`;
+        const cleanChart = chart.replace(/```mermaid\r?\n?/gi, "").replace(/```\r?\n?/g, "").trim();
+        const { svg } = await mermaid.render(id, cleanChart);
+        if (active) {
           setSvgContent(svg);
-          setError(false);
-        } catch (err) {
-          console.error("Mermaid rendering failed:", err);
-          setError(true);
+          setError(null);
+        }
+      } catch (err) {
+        if (active) {
+          setSvgContent("");
+          setError(err instanceof Error ? err.message : "Failed to render diagram syntax.");
         }
       }
     };
 
     renderDiagram();
+    return () => {
+      active = false;
+    };
   }, [chart]);
 
   if (error) {
     return (
-      <div className="p-4 rounded border border-red-500 bg-red-500/10 text-red-500 text-sm">
-        Failed to render architecture diagram.
+      <div className="p-4 rounded border border-red-500/50 bg-red-500/10 text-red-300 text-sm">
+        Failed to render architecture diagram: {error}
       </div>
     );
   }
 
+  if (!svgContent) {
+    return <p className="text-sm text-secondary p-4">Rendering diagram…</p>;
+  }
+
   return (
-    <div 
-      ref={containerRef}
+    <div
       className="mermaid-container flex justify-center p-4 overflow-x-auto"
       dangerouslySetInnerHTML={{ __html: svgContent }}
     />

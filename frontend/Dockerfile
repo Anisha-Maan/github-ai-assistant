@@ -19,6 +19,7 @@ RUN mkdir -p public
 # Environment variables must be present at build time
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+ENV API_INTERNAL_URL=http://backend:8000
 
 RUN npm run build
 

@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 from app.core.config import RETRIEVAL_TOP_K
 from app.services.hybrid_retrieval import bm25_rank, hybrid_retrieve
-from app.services.vector_store import list_chunks
+from app.services.vector_store import list_chunks_by_paths
 from app.services.workflow_router import route_workflow
 
 
@@ -25,16 +25,22 @@ class AgentState:
 def inspect_related(repo_id: str, evidence: list[dict], question: str) -> list[dict]:
     """Find source chunks from directly connected modules."""
     present = {item["path"] for item in evidence}
-    paths = {path for item in evidence for path in item.get("related_paths", [])} - present
+    paths = sorted({path for item in evidence for path in item.get("related_paths", [])} - present)
     if not paths:
         return []
-    chunks = [item for item in list_chunks(repo_id) if item["path"] in paths]
+    chunks = list_chunks_by_paths(repo_id, paths)
     ranked = bm25_rank(question, chunks)
     seen = set()
     result = []
     for item in ranked + chunks:
         if item["path"] not in seen:
-            result.append({**item, "score": 0.0, "confidence": 0.0})
+            result.append({
+                **item,
+                "score": float(item.get("bm25_score", 0.0)),
+                "score_kind": "graph",
+                "confidence": 0.4,
+                "match_reasons": [f"Connected module referenced by evidence ({item['path']})"],
+            })
             seen.add(item["path"])
         if len(result) == 2:
             break
@@ -43,7 +49,7 @@ def inspect_related(repo_id: str, evidence: list[dict], question: str) -> list[d
 
 async def gather_evidence(repo_id: str, question: str, history_hint: str = "") -> AgentState:
     workflow, instructions = route_workflow(question)
-    needs_graph = workflow in {"architecture", "dependencies", "bug_review", "technical_debt"}
+    needs_graph = workflow in {"architecture", "dependencies", "bug_review", "technical_debt", "pull_request", "change_impact"}
     plan = ["search"] + (["inspect_related"] if needs_graph else []) + ["verify_evidence"]
     state = AgentState(repo_id, question, workflow, instructions, plan)
     state.evidence = await asyncio.to_thread(hybrid_retrieve, repo_id, question, RETRIEVAL_TOP_K, None, history_hint)

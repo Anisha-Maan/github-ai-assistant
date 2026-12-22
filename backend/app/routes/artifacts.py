@@ -11,7 +11,7 @@ from app.services.repository_url import parse_repository_url
 from app.core.config import BACKGROUND_INDEXING, REDIS_URL
 from app.services.source_snapshot import load_graph
 from app.services.impact_analysis import impacted_symbols, compare_graphs
-from app.services.evaluation_store import list_answer_evaluations, list_evaluations
+from app.services.evaluation_store import compare_evaluations, list_answer_evaluations, list_evaluations
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/repository", tags=["Developer workflows"])
@@ -21,6 +21,16 @@ router = APIRouter(prefix="/repository", tags=["Developer workflows"])
 async def evaluations():
     runs, answers = await asyncio.gather(asyncio.to_thread(list_evaluations), asyncio.to_thread(list_answer_evaluations))
     return {"runs": runs, "answers": answers}
+
+
+@router.get("/evaluations/compare")
+async def evaluations_compare(baseline_index: int = 1, candidate_index: int = 0):
+    runs = await asyncio.to_thread(list_evaluations)
+    if len(runs) < 2:
+        raise HTTPException(status_code=404, detail="At least two benchmark runs are required for comparison.")
+    if baseline_index < 0 or candidate_index < 0 or baseline_index >= len(runs) or candidate_index >= len(runs):
+        raise HTTPException(status_code=400, detail="Run indices are out of range.")
+    return compare_evaluations(runs[baseline_index], runs[candidate_index])
 
 
 @router.get("/impact")
@@ -69,10 +79,23 @@ async def job_status(job_id: UUID):
     from app.worker import celery_app
     result = celery_app.AsyncResult(str(job_id))
     if result.state == "SUCCESS":
-        return {"state": "complete", "result": result.result}
+        payload = result.result if isinstance(result.result, dict) else {}
+        inner_status = payload.get("status")
+        if inner_status == "cancelled":
+            return {"state": "cancelled", "result": payload}
+        if inner_status == "busy":
+            return {"state": "busy", "result": payload, "error": "An indexing job is already running for this repository."}
+        if inner_status == "error":
+            return {"state": "error", "result": payload, "error": payload.get("error") or "Indexing failed."}
+        return {"state": "complete", "result": payload}
     if result.state == "FAILURE":
-        return {"state": "error"}
-    return {"state": result.state.lower(), "progress": result.info if result.state == "PROGRESS" else None}
+        return {"state": "error", "error": str(result.info) if result.info else "Background indexing failed."}
+    if result.state == "REVOKED":
+        return {"state": "cancelled"}
+    return {
+        "state": result.state.lower(),
+        "progress": result.info if result.state == "PROGRESS" and isinstance(result.info, dict) else None,
+    }
 
 
 @router.post("/jobs/{job_id}/cancel")
@@ -80,10 +103,14 @@ async def cancel_job(job_id: UUID):
     if not BACKGROUND_INDEXING:
         raise HTTPException(status_code=404, detail="Background indexing is disabled.")
     from redis import Redis
-    from app.worker import cancellation_key
+    from app.worker import cancellation_key, celery_app
     client = Redis.from_url(REDIS_URL)
     try:
         client.set(cancellation_key(str(job_id)), "1", ex=86400)
+        celery_app.control.revoke(str(job_id), terminate=False)
+    except Exception as exc:
+        logger.warning("Could not cancel job %s: %s", job_id, exc)
+        raise HTTPException(status_code=503, detail="Could not reach job queue to cancel indexing.") from exc
     finally:
         client.close()
     return {"status": "cancellation_requested"}

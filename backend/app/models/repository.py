@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from pydantic import BaseModel
 
@@ -44,12 +44,36 @@ class HealthCategoryBreakdown(BaseModel):
     ci_cd: int
 
 
+class HealthFinding(BaseModel):
+    category: str
+    severity: str  # critical, high, medium, low, info
+    kind: str  # issue or recommendation
+    message: str
+    explanation: str
+    recommendation: str
+    evidence: Optional[str] = None
+    deduction: int = 0
+
+
 class RepositoryHealth(BaseModel):
     score: int
     grade: str
     categories: HealthCategoryBreakdown
     issues: List[str]
     recommendations: List[str]
+    repository_type: str = "generic"
+    repository_types: List[str] = []
+    category_max: dict[str, int] = {
+        "documentation": 20,
+        "organization": 30,
+        "testing": 20,
+        "dependencies": 10,
+        "ci_cd": 20,
+    }
+    score_explanations: dict[str, str] = {}
+    findings: List[HealthFinding] = []
+    optional_recommendations: List[str] = []
+    is_partial_analysis: bool = False
 
 
 class FileTreeNode(BaseModel):
@@ -81,7 +105,7 @@ class RepositoryAnalysisResponse(BaseModel):
     statistics: RepositoryStatistics
 
     file_tree: List[FileTreeNode]
-    indexing: dict[str, int | str] = {}
+    indexing: dict[str, Any] = {}
     code_graph: dict[str, list] = {}
 
 

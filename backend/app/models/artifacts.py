@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class ArtifactRequest(BaseModel):
@@ -12,11 +12,17 @@ class ArtifactRequest(BaseModel):
 
 
 class ReviewFinding(BaseModel):
-    severity: Literal["low", "medium", "high"]
+    severity: Literal["low", "medium", "high", "critical"]
     line: int = Field(ge=1)
     evidence: str = Field(min_length=1, max_length=500)
     explanation: str
     suggestion: str
+    category: str = "quality"
+
+    @field_validator("severity", mode="before")
+    @classmethod
+    def _normalize_severity(cls, value):
+        return value.strip().lower() if isinstance(value, str) else value
 
 
 class GeneratedArtifact(BaseModel):

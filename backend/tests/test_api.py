@@ -1,9 +1,11 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
+import httpx
 
 from app.main import app
+from app.services.github_client import GitHubClient
 
 
 class ApiTests(unittest.TestCase):
@@ -37,6 +39,38 @@ class ApiTests(unittest.TestCase):
                 "repository_url": "https://github.com/owner/repo", "file_path": "a.py", "symbol": "load",
             })
         self.assertEqual(response.status_code, 404)
+
+    def test_analyze_maps_github_404_error(self):
+        request = httpx.Request("GET", "https://api.github.com/repos/owner/missing")
+        error = httpx.HTTPStatusError("Not Found", request=request, response=httpx.Response(404, request=request))
+        with patch("app.routes.repository.GitHubClient.get_repository", new=AsyncMock(side_effect=error)):
+            response = self.client.post("/repository/analyze", json={"repository_url": "https://github.com/owner/missing"})
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["error"]["code"], "REPOSITORY_NOT_FOUND")
+
+    def test_github_client_retries_unauthenticated_after_401(self):
+        import asyncio
+
+        async def run():
+            req = httpx.Request("GET", "https://api.github.com/repos/octocat/Hello-World")
+            client = GitHubClient()
+            try:
+                client.headers["Authorization"] = "Bearer invalid-token"
+                client.client.headers["Authorization"] = "Bearer invalid-token"
+                responses = [
+                    httpx.Response(401, request=req),
+                    httpx.Response(200, request=req, json={"name": "Hello-World"}),
+                ]
+                with patch.object(client.client, "get", new=AsyncMock(side_effect=responses)) as mock_get:
+                    data = await client.get_repository("octocat", "Hello-World")
+                self.assertEqual(data["name"], "Hello-World")
+                self.assertEqual(mock_get.await_count, 2)
+                self.assertNotIn("Authorization", client.client.headers)
+                self.assertNotIn("Authorization", client.headers)
+            finally:
+                await client.close()
+
+        asyncio.run(run())
 
 
 if __name__ == "__main__":

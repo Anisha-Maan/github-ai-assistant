@@ -63,6 +63,7 @@ For local background jobs, start Redis and Chroma, set `BACKGROUND_INDEXING=true
 | `BACKGROUND_INDEXING`, `REDIS_URL` | `false`, `redis://localhost:6379/0` |
 | `MAX_FILES`, `MAX_INDEX_FILES` | `1000` tree entries, `300` source files |
 | `MAX_FILE_SIZE`, `MAX_CHUNK_CHARS` | `100000` bytes, `5000` characters |
+| `INDEX_CONCURRENCY` | `6` concurrent GitHub source fetches during indexing |
 | `INPUT_COST_PER_MILLION`, `OUTPUT_COST_PER_MILLION` | Optional provider prices for estimated usage cost logs |
 
 Custom Sentence Transformers embedding models can be selected with `EMBEDDING_MODEL`. Model changes use a separate Chroma collection. Reanalyze to populate it.
@@ -77,7 +78,8 @@ Custom Sentence Transformers embedding models can be selected with `EMBEDDING_MO
 - `GET /repository/impact` accepts `repository_url`, `file_path` and `symbol` and follows observed reverse calls.
 - `GET /repository/architecture-changes` accepts `repository_url`, `base` and `head` commit hashes. Both revisions must have saved complete graphs.
 - `GET /repository/evaluations` returns recorded retrieval benchmark runs.
-- `POST /repository/pull-requests/{number}/review?repository_url=...` reviews available textual patches.
+- `GET /repository/evaluations/compare?baseline_index=1&candidate_index=0` returns metric deltas between two recorded benchmark runs.
+- `POST /repository/pull-requests/{number}/review?repository_url=...` reviews available textual patches with surrounding indexed context and dependent modules.
 - `GET /repository/jobs/{id}` and `POST /repository/jobs/{id}/cancel` manage background indexing.
 
 ## Verification
@@ -92,7 +94,7 @@ python benchmarks/evaluate.py --mode hybrid --top-k 5 --output benchmarks/result
 python benchmarks/evaluate.py --mode hybrid --embedding-model sentence-transformers/all-MiniLM-L12-v2 --output benchmarks/results.jsonl
 ```
 
-The dashboard reads the bundled results and `evaluations.jsonl` in the application data directory. To record directly in the latter, pass its path to `--output`. Set `RERANK_ENABLED=false` to disable reranking. The eight questions include expected files, symbols, reference answers and criteria. Only questions whose files exist in the corpus are evaluated. Precision counts distinct relevant files in the first K chunks divided by K, so repeated chunks do not add credit.
+The dashboard reads the bundled results and `evaluations.jsonl` in the application data directory. To record directly in the latter, pass its path to `--output`. Set `RERANK_ENABLED=false` to disable reranking. Use `--corpus-dir <path>` to evaluate against a different corpus size or directory. The evaluator records Precision@K, Recall@K, MRR@K, NDCG@K, HitRate@K, symbol recall (when `expected_symbols` is present), and mean latency. Precision counts distinct relevant files in the first K chunks divided by K, so repeated chunks do not add credit.
 
 The bundled local runs use 48 files and eight questions. MiniLM L6 vector retrieval achieved Precision@5 0.200, Recall@5 0.9375 and MRR@5 0.8542 with mean latency 0.76 seconds. Hybrid with reranking achieved 0.225, 1.0 and 0.9375 respectively with mean latency 11.17 seconds. Latency includes model startup where applicable. These results are too small to establish general performance.
 

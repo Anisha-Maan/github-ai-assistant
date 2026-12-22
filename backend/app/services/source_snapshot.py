@@ -11,6 +11,8 @@ def _connect():
     directory = Path(CHROMA_PERSIST_DIRECTORY)
     directory.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(directory / "source_snapshots.sqlite3", timeout=30)
+    connection.execute("PRAGMA journal_mode=WAL")
+    connection.execute("PRAGMA busy_timeout=15000")
     connection.execute("CREATE TABLE IF NOT EXISTS sources (repo TEXT, path TEXT, sha TEXT, content TEXT, PRIMARY KEY(repo, path))")
     connection.execute("CREATE TABLE IF NOT EXISTS revisions (repo TEXT PRIMARY KEY, commit_sha TEXT)")
     connection.execute("CREATE TABLE IF NOT EXISTS graphs (repo TEXT, commit_sha TEXT, graph TEXT, PRIMARY KEY(repo, commit_sha))")
