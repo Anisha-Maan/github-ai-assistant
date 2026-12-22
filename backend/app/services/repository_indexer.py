@@ -197,7 +197,7 @@ async def index_repository(
             }, empty_graph
 
         _emit_progress(progress, len(selected), len(selected), phase="analyzing", failed_files=len(failed_paths), skipped_files=sum(skipped_reasons.values()))
-        graph = build_code_graph(sources)
+        graph = await asyncio.to_thread(build_code_graph, sources)
         graph["coverage"] = []
         for item in blob_items:
             path = item.get("path", "")

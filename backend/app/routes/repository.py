@@ -7,9 +7,8 @@ from fastapi.responses import JSONResponse
 import httpx
 from pydantic import BaseModel, Field
 
-from app.core.config import ASYNC_INDEX_IN_PROCESS, BACKGROUND_INDEXING, MAX_FILES
+from app.core.config import BACKGROUND_INDEXING, MAX_FILES
 from app.models.repository import RepositoryAnalysisResponse, RepositoryErrorResponse
-from app.services.ai_summary import generate_ai_insights
 from app.services.github_client import GitHubClient, GitHubRateLimitError
 from app.services.health_scorer import calculate_health_score
 from app.services.repository_analyzer import (
@@ -17,7 +16,6 @@ from app.services.repository_analyzer import (
     calculate_statistics,
     enrich_technology_stack,
 )
-from app.services.repository_indexer import index_repository
 from app.services.repository_url import parse_repository_url
 
 logger = logging.getLogger(__name__)
@@ -115,7 +113,7 @@ async def analyze_repository(request: AnalyzeRequest):
                 indexing = {"status": "queued", "job_id": job.id, "indexed_files": 0, "indexed_chunks": 0}
             graph = {"nodes": [], "edges": [], "routes": [], "models": []}
             summary, architecture = None, None
-        elif ASYNC_INDEX_IN_PROCESS:
+        else:
             from app.services.inprocess_jobs import enqueue_index_job
 
             job_id, duplicate = enqueue_index_job(
@@ -135,15 +133,6 @@ async def analyze_repository(request: AnalyzeRequest):
             }
             graph = {"nodes": [], "edges": [], "routes": [], "models": []}
             summary, architecture = None, None
-        else:
-            indexing, graph = await index_repository(
-                github, owner, repository, commit, tree, complete_tree=not partial, commit=commit
-            )
-            summary, architecture = await generate_ai_insights(
-                name=repository, description=metadata.get("description"), readme=readme,
-                tree=tree, stack=stack, code_graph=graph,
-            )
-
         return RepositoryAnalysisResponse(
             status="partial" if partial else "success",
             warning="GitHub or the analysis limit returned a partial tree." if partial else None,

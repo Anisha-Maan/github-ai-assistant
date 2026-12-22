@@ -181,7 +181,7 @@ export async function analyzeRepository(
       throw error;
     }
     if (error instanceof Error && error.name === "TimeoutError") {
-      throw new Error("Analysis timed out. If the backend was sleeping on a free tier, wait ~30 seconds and click Retry.");
+      throw new Error("Analysis did not receive a response within 120 seconds. Check the API deployment and backend logs.");
     }
     throw new Error("Cannot reach the backend. Check that the API is running and try again.");
   }
