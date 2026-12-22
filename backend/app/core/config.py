@@ -49,6 +49,20 @@ INPUT_COST_PER_MILLION = os.getenv("INPUT_COST_PER_MILLION")
 OUTPUT_COST_PER_MILLION = os.getenv("OUTPUT_COST_PER_MILLION")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
 
+_DEFAULT_CORS_ORIGINS = (
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:3001",
+    "http://127.0.0.1:3001",
+)
+_raw_cors = os.getenv("CORS_ORIGINS", "")
+CORS_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in (_raw_cors.split(",") if _raw_cors.strip() else _DEFAULT_CORS_ORIGINS)
+    if origin.strip()
+]
+CORS_ORIGIN_REGEX = (os.getenv("CORS_ORIGIN_REGEX") or "").strip() or None
+
 IGNORED_DIRECTORIES = {
     ".git",
     "node_modules",

@@ -18,6 +18,17 @@ class ApiTests(unittest.TestCase):
     def test_root(self):
         self.assertEqual(self.client.get("/").json()["status"], "ok")
 
+    def test_cors_preflight_allows_configured_origin(self):
+        response = self.client.options(
+            "/repository/analyze",
+            headers={
+                "Origin": "http://localhost:3000",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers.get("access-control-allow-origin"), "http://localhost:3000")
+
     def test_rejects_non_github_repository(self):
         response = self.client.post("/repository/analyze", json={"repository_url": "https://example.com/owner/repo"})
         self.assertEqual(response.status_code, 400)

@@ -46,6 +46,11 @@ npm run dev
 
 For local background jobs, start Redis and Chroma, set `BACKGROUND_INDEXING=true`, `REDIS_URL`, `CHROMA_HOST`, and `CHROMA_PORT`, then start `celery -A app.worker:celery_app worker --loglevel=info`. Run the worker and API with the same snapshot directory and model settings.
 
+## Free-tier deployment (Render + Vercel)
+
+- **Backend (Render Free):** Deploy using the included [render.yaml](render.yaml) (Python runtime, `backend/requirements-render.txt`, `BACKGROUND_INDEXING=false`, `RERANK_ENABLED=false`, `MAX_INDEX_FILES=100`, `CORS_ORIGIN_REGEX=https://.*\.vercel\.app`). Set `GITHUB_TOKEN` and `GEMINI_API_KEY` (or `OPENAI_API_KEY`) in Render's environment settings. Free instances sleep after inactivity and use ephemeral disk, so indexed repositories reset on restart/redeploy.
+- **Frontend (Vercel Free):** Import the repo with Root Directory `frontend` and set `NEXT_PUBLIC_API_URL=https://<your-render-service>.onrender.com`. For a custom domain, add it to `CORS_ORIGINS` on Render.
+
 ## Configuration
 
 | Variable | Default or purpose |
@@ -61,6 +66,7 @@ For local background jobs, start Redis and Chroma, set `BACKGROUND_INDEXING=true
 | `CHROMA_PERSIST_DIRECTORY` | `./data/chroma`, also stores source snapshots |
 | `CHROMA_HOST`, `CHROMA_PORT` | Remote Chroma host and port, port defaults to `8000` |
 | `BACKGROUND_INDEXING`, `REDIS_URL` | `false`, `redis://localhost:6379/0` |
+| `CORS_ORIGINS`, `CORS_ORIGIN_REGEX` | Comma-separated allowed origins (defaults to localhost) and optional regex |
 | `MAX_FILES`, `MAX_INDEX_FILES` | `1000` tree entries, `300` source files |
 | `MAX_FILE_SIZE`, `MAX_CHUNK_CHARS` | `100000` bytes, `5000` characters |
 | `INDEX_CONCURRENCY` | `6` concurrent GitHub source fetches during indexing |

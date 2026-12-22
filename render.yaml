@@ -1,0 +1,44 @@
+services:
+  - type: web
+    name: github-ai-assistant-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements-render.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: CORS_ORIGIN_REGEX
+        value: https://.*\.vercel\.app
+      - key: BACKGROUND_INDEXING
+        value: "false"
+      - key: RERANK_ENABLED
+        value: "false"
+      - key: EMBEDDING_MODEL
+        value: all-MiniLM-L6-v2
+      - key: CHROMA_PERSIST_DIRECTORY
+        value: ./data/chroma
+      - key: MAX_FILES
+        value: "500"
+      - key: MAX_INDEX_FILES
+        value: "100"
+      - key: INDEX_CONCURRENCY
+        value: "3"
+      - key: RETRIEVAL_TOP_K
+        value: "6"
+      - key: RETRIEVAL_CANDIDATES
+        value: "20"
