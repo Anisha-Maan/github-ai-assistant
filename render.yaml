@@ -32,12 +32,26 @@ services:
         value: all-MiniLM-L6-v2
       - key: CHROMA_PERSIST_DIRECTORY
         value: ./data/chroma
+      - key: CHROMA_BATCH_SIZE
+        value: "16"
+      - key: EMBED_BATCH_SIZE
+        value: "4"
+      - key: ONNX_LOW_MEMORY
+        value: "true"
+      - key: MALLOC_ARENA_MAX
+        value: "2"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: TOKENIZERS_PARALLELISM
+        value: "false"
       - key: MAX_FILES
         value: "500"
       - key: MAX_INDEX_FILES
-        value: "100"
+        value: "60"
       - key: INDEX_CONCURRENCY
-        value: "3"
+        value: "2"
       - key: RETRIEVAL_TOP_K
         value: "6"
       - key: RETRIEVAL_CANDIDATES

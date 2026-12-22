@@ -1,4 +1,5 @@
 """Store and retrieve code embeddings in a persistent Chroma collection."""
+import gc
 import hashlib
 import json
 import logging
@@ -12,7 +13,6 @@ from app.core import config
 from app.services.embedding_service import create_embedding_function
 
 logger = logging.getLogger(__name__)
-BATCH_SIZE = 128
 
 _collection_cache: dict[tuple[str, int, str, str], Any] = {}
 
@@ -93,10 +93,11 @@ def sync_repository(
     removed = set(old_hashes) - set(new_hashes) if remove_missing else set()
 
     # Upsert new/changed chunks first so a mid-sync failure preserves previous vectors.
+    batch_size = max(1, config.CHROMA_BATCH_SIZE)
     updates = [chunk for chunk in chunks if chunk["path"] in changed]
     new_ids_set: set[str] = set()
-    for start in range(0, len(updates), BATCH_SIZE):
-        batch = updates[start:start + BATCH_SIZE]
+    for start in range(0, len(updates), batch_size):
+        batch = updates[start:start + batch_size]
         batch_ids = [_chunk_vector_id(repo_id, chunk["id"]) for chunk in batch]
         new_ids_set.update(batch_ids)
         collection.upsert(
@@ -112,8 +113,10 @@ def sync_repository(
         for id_ in ids_by_path.get(path, [])
         if id_ not in new_ids_set
     ]
-    for start in range(0, len(delete_ids), BATCH_SIZE):
-        collection.delete(ids=delete_ids[start:start + BATCH_SIZE])
+    for start in range(0, len(delete_ids), batch_size):
+        collection.delete(ids=delete_ids[start:start + batch_size])
+    if updates:
+        gc.collect()
 
     return {
         **repository_stats(repo_id),
