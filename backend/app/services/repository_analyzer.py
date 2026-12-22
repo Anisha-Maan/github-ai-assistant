@@ -1,4 +1,7 @@
+import asyncio
 from typing import Any
+
+import httpx
 
 from app.models.repository import (
     FileTreeNode,
@@ -279,14 +282,22 @@ async def enrich_technology_stack(
     # Read configuration files
     # -----------------------------------
 
-    for path in config_files:
+    # Bound the number of requests made before returning the analysis response.
+    # Prefer root manifests when a repository contains many packages.
+    config_files.sort(key=lambda path: (path.count("/"), path))
+    semaphore = asyncio.Semaphore(4)
 
-        content = await github.get_file_content(
-            owner=owner,
-            repository=repository,
-            path=path,
-            branch=branch,
-        )
+    async def read_manifest(path: str) -> str | None:
+        async with semaphore:
+            try:
+                return await asyncio.wait_for(
+                    github.get_file_content(owner, repository, path, branch), timeout=8
+                )
+            except (TimeoutError, httpx.HTTPError):
+                return None
+
+    contents = await asyncio.gather(*(read_manifest(path) for path in config_files[:12]))
+    for path, content in zip(config_files, contents):
 
         if not content:
             continue

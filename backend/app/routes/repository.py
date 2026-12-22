@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 import httpx
 from pydantic import BaseModel, Field
 
-from app.core.config import BACKGROUND_INDEXING, MAX_FILES
+from app.core.config import ASYNC_INDEX_IN_PROCESS, BACKGROUND_INDEXING, MAX_FILES
 from app.models.repository import RepositoryAnalysisResponse, RepositoryErrorResponse
 from app.services.ai_summary import generate_ai_insights
 from app.services.github_client import GitHubClient, GitHubRateLimitError
@@ -113,6 +113,26 @@ async def analyze_repository(request: AnalyzeRequest):
                 except Exception:
                     logger.warning("Could not record active index job for %s", repo_id)
                 indexing = {"status": "queued", "job_id": job.id, "indexed_files": 0, "indexed_chunks": 0}
+            graph = {"nodes": [], "edges": [], "routes": [], "models": []}
+            summary, architecture = None, None
+        elif ASYNC_INDEX_IN_PROCESS:
+            from app.services.inprocess_jobs import enqueue_index_job
+
+            job_id, duplicate = enqueue_index_job(
+                owner,
+                repository,
+                commit,
+                tree,
+                not partial,
+                {"description": metadata.get("description"), "readme": readme, "stack": stack.model_dump()},
+            )
+            indexing = {
+                "status": "queued",
+                "job_id": job_id,
+                "indexed_files": 0,
+                "indexed_chunks": 0,
+                **({"duplicate": True} if duplicate else {}),
+            }
             graph = {"nodes": [], "edges": [], "routes": [], "models": []}
             summary, architecture = None, None
         else:

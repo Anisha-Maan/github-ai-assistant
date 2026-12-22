@@ -26,6 +26,8 @@ services:
         value: https://.*\.vercel\.app
       - key: BACKGROUND_INDEXING
         value: "false"
+      - key: ASYNC_INDEX_IN_PROCESS
+        value: "true"
       - key: RERANK_ENABLED
         value: "false"
       - key: EMBEDDING_MODEL

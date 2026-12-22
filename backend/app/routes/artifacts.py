@@ -8,7 +8,7 @@ from app.models.artifacts import ArtifactRequest, ArtifactResponse
 from app.services.artifact_service import generate_artifact
 from app.services.change_intelligence import get_changes, review_pull_request
 from app.services.repository_url import parse_repository_url
-from app.core.config import BACKGROUND_INDEXING, REDIS_URL
+from app.core.config import ASYNC_INDEX_IN_PROCESS, BACKGROUND_INDEXING, REDIS_URL
 from app.services.source_snapshot import load_graph
 from app.services.impact_analysis import impacted_symbols, compare_graphs
 from app.services.evaluation_store import compare_evaluations, list_answer_evaluations, list_evaluations
@@ -75,6 +75,12 @@ async def review_pr(number: int, repository_url: str):
 @router.get("/jobs/{job_id}")
 async def job_status(job_id: UUID):
     if not BACKGROUND_INDEXING:
+        if ASYNC_INDEX_IN_PROCESS:
+            from app.services.inprocess_jobs import get_inprocess_job
+            state = get_inprocess_job(str(job_id))
+            if state is None:
+                return {"state": "error", "error": "Indexing job not found (the server may have restarted)."}
+            return state
         raise HTTPException(status_code=404, detail="Background indexing is disabled.")
     from app.worker import celery_app
     result = celery_app.AsyncResult(str(job_id))
@@ -101,6 +107,11 @@ async def job_status(job_id: UUID):
 @router.post("/jobs/{job_id}/cancel")
 async def cancel_job(job_id: UUID):
     if not BACKGROUND_INDEXING:
+        if ASYNC_INDEX_IN_PROCESS:
+            from app.services.inprocess_jobs import cancel_inprocess_job
+            if not cancel_inprocess_job(str(job_id)):
+                raise HTTPException(status_code=404, detail="Indexing job not found.")
+            return {"status": "cancellation_requested"}
         raise HTTPException(status_code=404, detail="Background indexing is disabled.")
     from redis import Redis
     from app.worker import cancellation_key, celery_app

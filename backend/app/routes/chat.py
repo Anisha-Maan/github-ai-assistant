@@ -51,7 +51,7 @@ async def get_index_status(repository_url: str):
         stats = await asyncio.to_thread(repository_stats, repo_id)
         status = "ready" if stats["indexed_chunks"] else "not_indexed"
         job_id = None
-        from app.core.config import BACKGROUND_INDEXING, REDIS_URL
+        from app.core.config import ASYNC_INDEX_IN_PROCESS, BACKGROUND_INDEXING, REDIS_URL
         if BACKGROUND_INDEXING:
             try:
                 from redis import Redis
@@ -69,6 +69,13 @@ async def get_index_status(repository_url: str):
                     client.close()
             except Exception:
                 logger.warning("Could not read active job status for %s", repo_id)
+        elif ASYNC_INDEX_IN_PROCESS:
+            from app.services.inprocess_jobs import get_active_job_for_repo, get_inprocess_job
+            active = get_active_job_for_repo(repo_id)
+            if active:
+                job_id = active
+                info = get_inprocess_job(active)
+                status = "indexing" if info and info["state"] in {"started", "progress"} else "queued"
         payload = {"status": status, **stats}
         if job_id:
             payload["job_id"] = job_id
